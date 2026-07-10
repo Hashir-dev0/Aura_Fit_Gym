@@ -1,0 +1,11 @@
+{
+    "name": "aurafit/gym",
+    "description": "AuraFit Gym web application",
+    "require": {
+        "php": ">=8.0",
+        "dompdf/dompdf": "^3.0"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

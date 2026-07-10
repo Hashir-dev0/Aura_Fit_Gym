@@ -1,0 +1,21 @@
+# Dependencies
+vendor/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+
+# Local secrets (never commit real credentials)
+config/secrets.local.php
+
+# Composer
+composer.lock
