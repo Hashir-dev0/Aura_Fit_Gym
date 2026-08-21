@@ -6,7 +6,11 @@ class FormCorrectionApp {
     this.exerciseSelect = document.getElementById('exerciseSelect');
     this.startButton = document.getElementById('startCameraBtn');
     this.cameraToggleButton = document.getElementById('cameraToggleBtn');
+    this.voiceToggleButton = document.getElementById('voiceToggleBtn');
     this.resetButton = document.getElementById('resetSessionBtn');
+    this.fullscreenButton = document.getElementById('fullscreenBtn');
+
+
 
     this.ui = {
       reps: document.getElementById('repCount'),
@@ -14,52 +18,79 @@ class FormCorrectionApp {
       score: document.getElementById('formScore'),
       scoreMeter: document.getElementById('scoreMeter'),
       primaryFeedback: document.getElementById('primaryFeedback'),
-      feedbackList: document.getElementById('feedbackList'),
-      voiceStatus: document.getElementById('voiceCoachStatus'),
-      voiceResponse: document.getElementById('voiceCoachResponse'),
-      voiceTranscript: document.getElementById('voiceCoachTranscript'),
-      voiceButton: document.getElementById('voiceCoachBtn'),
-      voiceMuteButton: document.getElementById('voiceMuteBtn')
+      feedbackList: document.getElementById('feedbackList')
     };
 
     this.colors = {
-      correct: '#22c55e',
-      wrong: '#ef4444',
-      neutral: '#ffffff'
+      correct: '#10b981', // Emerald Green (Ergonomic Correct)
+      wrong: '#ef4444',   // Coral Red (Ergonomic Correction Needed)
+      neutral: '#38bdf8'  // Sky Blue Accent
     };
+
+    this._prevLandmarks = null;
+    this._smoothingAlpha = 0.6;
+    this._angleBuffer = [];
+    this._bufferSize = 5;
+    this.isProcessingFrame = false;
+    this.lastWarningAt = 0;
+
+    this.isVoiceEnabled = true;
+    this.lastSpeechTime = 0;
+    this.lastSpokenText = '';
+
+    this._lastScore = -1;
+    this._lastMsgKey = '';
+    this._lastAssistantMsg = '';
+    this._lastFrameTime = 0;
 
     this.pose = null;
     this.camera = null;
     this.repCount = 0;
-    // State: 'up' / 'down' / 'hold'
     this.currentState = 'up';
     this.lastRepAt = 0;
-    this.lastExercise = this.exerciseSelect.value;
+    this.lastExercise = this.exerciseSelect ? this.exerciseSelect.value : 'squat';
     this.isCameraRunning = false;
     this.isCameraChanging = false;
-    this.recognition = null;
-    this.isListening = false;
-    this.isVoiceMuted = false;
-
-    // Per-exercise hysteresis buffers
-    // We store a small rolling window of angle readings to avoid single-frame noise
-    this._angleBuffer = [];
-    this._bufferSize = 5;
-
     this.bindEvents();
-    this.setupVoiceCoach();
+    this.resizeCanvas();
     this.updateCameraButtons(false);
+    this.updatePreviewImage();
     this.setFeedback('Start camera to begin analysis', [
       'Stand where your full body is visible.',
       'Use side or three-quarter view for best angle detection.'
     ]);
   }
 
-  // ─── Utility ─────────────────────────────────────────────────────────────
+  // ─── Utility & Landmark Smoothing ──────────────────────────────────────
+
+  smoothLandmarks(landmarks) {
+    if (!landmarks) return null;
+    if (!this._prevLandmarks || this._prevLandmarks.length !== landmarks.length) {
+      this._prevLandmarks = landmarks.map((pt) => ({ ...pt }));
+      return landmarks;
+    }
+
+    const alpha = this._smoothingAlpha;
+    const smoothed = landmarks.map((pt, i) => {
+      const prev = this._prevLandmarks[i];
+      if (!prev || pt.visibility < 0.2) return { ...pt };
+      return {
+        x: prev.x * (1 - alpha) + pt.x * alpha,
+        y: prev.y * (1 - alpha) + pt.y * alpha,
+        z: (prev.z || 0) * (1 - alpha) + (pt.z || 0) * alpha,
+        visibility: (prev.visibility || 1) * (1 - alpha) + (pt.visibility || 1) * alpha
+      };
+    });
+
+    this._prevLandmarks = smoothed;
+    return smoothed;
+  }
 
   _smoothAngle(newVal) {
+    if (!this._angleBuffer) this._angleBuffer = [];
     this._angleBuffer.push(newVal);
-    if (this._angleBuffer.length > this._bufferSize) this._angleBuffer.shift();
+    const bufSize = this._bufferSize || 5;
+    if (this._angleBuffer.length > bufSize) this._angleBuffer.shift();
     return Math.round(this._angleBuffer.reduce((s, v) => s + v, 0) / this._angleBuffer.length);
   }
 
@@ -67,147 +98,137 @@ class FormCorrectionApp {
     this._angleBuffer = [];
   }
 
-  // Minimum milliseconds between rep registrations (per exercise)
+  // ─── Web Audio API Sound Synthesizer ───
+  playTone(frequency, type, duration, slideToFreq = null) {
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      const ctx = new AudioContext();
+      
+      const osc = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+      
+      osc.type = type;
+      osc.frequency.setValueAtTime(frequency, ctx.currentTime);
+      if (slideToFreq) {
+        osc.frequency.exponentialRampToValueAtTime(slideToFreq, ctx.currentTime + duration);
+      }
+      
+      gainNode.gain.setValueAtTime(0.08, ctx.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+      
+      osc.connect(gainNode);
+      gainNode.connect(ctx.destination);
+      
+      osc.start();
+      osc.stop(ctx.currentTime + duration);
+    } catch (e) {
+      console.warn('Web Audio playback blocked or failed:', e);
+    }
+  }
+
+  playSuccessRepSound() {
+    this.playTone(520, 'sine', 0.14, 880);
+  }
+
+  playWarningSound() {
+    this.playTone(160, 'triangle', 0.35);
+  }
+
   _minRepGap() {
     const gaps = {
       squat: 800,
       pushup: 700,
       lunge: 900,
-      plank: 0,        // no reps
-      'jumping-jack': 500
+      plank: 0,
+      'jumping-jack': 500,
+      'bicep-curl': 650,
+      'shoulder-press': 700,
+      deadlift: 900,
+      'glute-bridge': 800,
+      'high-knees': 400,
+      crunch: 600,
+      burpee: 900
     };
-    return gaps[this.exerciseSelect.value] ?? 700;
+    return gaps[this.exerciseSelect ? this.exerciseSelect.value : 'squat'] ?? 700;
   }
 
-  // ─── Events ──────────────────────────────────────────────────────────────
+  // ─── Web Speech Synthesis Voice Feedback ──────────────────────────────────
+
+  speakVoiceFeedback(text) {
+    if (!this.isVoiceEnabled || !('speechSynthesis' in window)) return;
+    const now = Date.now();
+    if (now - this.lastSpeechTime < 2500 || text === this.lastSpokenText) return;
+    
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 1.05;
+      utterance.pitch = 1.0;
+      utterance.volume = 0.9;
+      this.lastSpeechTime = now;
+      this.lastSpokenText = text;
+      window.speechSynthesis.speak(utterance);
+    } catch (e) {
+      console.warn('Speech synthesis failed:', e);
+    }
+  }
+
+  toggleVoiceFeedback() {
+    this.isVoiceEnabled = !this.isVoiceEnabled;
+    if (this.voiceToggleButton) {
+      this.voiceToggleButton.textContent = this.isVoiceEnabled ? '🔊 Voice: On' : '🔇 Voice: Off';
+    }
+    if (!this.isVoiceEnabled && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+
+
+  // ─── Events & Full Screen ──────────────────────────────────────────────────
 
   bindEvents() {
-    this.startButton.addEventListener('click', () => this.toggleCamera());
-    this.cameraToggleButton.addEventListener('click', () => this.toggleCamera());
-    this.resetButton.addEventListener('click', () => this.resetSession());
-    this.exerciseSelect.addEventListener('change', () => this.resetSession());
-    this.ui.voiceButton?.addEventListener('click', () => this.toggleVoiceCoach());
-    this.ui.voiceMuteButton?.addEventListener('click', () => this.toggleVoiceMute());
+    this.startButton?.addEventListener('click', () => this.toggleCamera());
+    this.cameraToggleButton?.addEventListener('click', () => this.toggleCamera());
+    this.voiceToggleButton?.addEventListener('click', () => this.toggleVoiceFeedback());
+    this.fullscreenButton?.addEventListener('click', () => this.toggleFullscreen());
+    this.resetButton?.addEventListener('click', () => this.resetSession());
+    this.exerciseSelect?.addEventListener('change', () => this.resetSession());
     window.addEventListener('resize', () => this.resizeCanvas());
+    document.addEventListener('fullscreenchange', () => this.resizeCanvas());
   }
 
-  // ─── Voice Coach ─────────────────────────────────────────────────────────
+  toggleFullscreen() {
+    const poseView = document.getElementById('poseView');
+    if (!poseView) return;
 
-  setupVoiceCoach() {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const isCurrentlyFullscreen = document.fullscreenElement || poseView.classList.contains('is-fullscreen');
 
-    if (!SpeechRecognition || !window.speechSynthesis) {
-      this.setVoiceStatus('Voice coach unsupported');
-      if (this.ui.voiceButton) this.ui.voiceButton.disabled = true;
-      this.setVoiceResponse('Use Chrome or Edge for voice coaching.');
-      return;
+    if (!isCurrentlyFullscreen) {
+      if (poseView.requestFullscreen) {
+        poseView.requestFullscreen().catch(() => poseView.classList.add('is-fullscreen'));
+      } else {
+        poseView.classList.add('is-fullscreen');
+      }
+      if (this.fullscreenButton) {
+        const textSpan = this.fullscreenButton.querySelector('span');
+        if (textSpan) textSpan.textContent = 'Exit Full Screen';
+      }
+    } else {
+      if (document.exitFullscreen && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      poseView.classList.remove('is-fullscreen');
+      if (this.fullscreenButton) {
+        const textSpan = this.fullscreenButton.querySelector('span');
+        if (textSpan) textSpan.textContent = 'Full Screen';
+      }
     }
-
-    this.recognition = new SpeechRecognition();
-    this.recognition.lang = 'en-US';
-    this.recognition.continuous = false;
-    this.recognition.interimResults = false;
-
-    this.recognition.onstart = () => {
-      this.isListening = true;
-      this.setVoiceStatus('Listening');
-      this.ui.voiceButton.textContent = 'Stop Listening';
-    };
-
-    this.recognition.onend = () => {
-      this.isListening = false;
-      this.setVoiceStatus('Voice coach ready');
-      this.ui.voiceButton.textContent = 'Start Voice Coach';
-    };
-
-    this.recognition.onerror = () => {
-      this.isListening = false;
-      this.setVoiceStatus('Mic permission needed');
-      this.ui.voiceButton.textContent = 'Start Voice Coach';
-    };
-
-    this.recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript?.trim() || '';
-      if (!transcript) return;
-      this.ui.voiceTranscript.textContent = transcript;
-      const response = this.getIronBuddyResponse(transcript);
-      this.setVoiceResponse(response);
-      this.speakIronBuddy(response);
-    };
+    setTimeout(() => this.resizeCanvas(), 120);
   }
 
-  toggleVoiceCoach() {
-    if (!this.recognition) {
-      this.setVoiceResponse('Voice coach is not supported in this browser.');
-      return;
-    }
-    if (this.isListening) {
-      this.recognition.stop();
-      return;
-    }
-    try {
-      this.recognition.start();
-    } catch (error) {
-      this.setVoiceStatus('Voice coach ready');
-    }
-  }
 
-  toggleVoiceMute() {
-    this.isVoiceMuted = !this.isVoiceMuted;
-    this.ui.voiceMuteButton.textContent = this.isVoiceMuted ? 'Unmute Voice' : 'Mute Voice';
-    if (this.isVoiceMuted && window.speechSynthesis) window.speechSynthesis.cancel();
-  }
-
-  setVoiceStatus(message) {
-    if (this.ui.voiceStatus) this.ui.voiceStatus.textContent = message;
-  }
-
-  setVoiceResponse(message) {
-    if (this.ui.voiceResponse) this.ui.voiceResponse.textContent = message;
-  }
-
-  speakIronBuddy(message) {
-    if (this.isVoiceMuted || !window.speechSynthesis) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(message);
-    utterance.rate = 1.04;
-    utterance.pitch = 1;
-    window.speechSynthesis.speak(utterance);
-  }
-
-  getIronBuddyResponse(input) {
-    const text = input.toLowerCase();
-    if (!this.isFitnessRequest(text)) {
-      return "I can't help with that right now, boss. Let's focus on crushing this workout.";
-    }
-    if (this.hasAny(text, ['finished', 'done', 'completed', 'set over', 'set is over'])) {
-      return 'Awesome set! Start your rest, hydrate, and get ready for the next one.';
-    }
-    if (this.hasAny(text, ['tired', 'quit', 'exhausted', 'cant', "can't", 'give up'])) {
-      return 'Do not quit now. Drop the weight slightly, breathe, and give me clean reps.';
-    }
-    if (text.includes('deadlift')) return 'Feet hip-width, brace hard, and keep the bar close. Drive through your heels.';
-    if (text.includes('bench')) return 'Pin your shoulders back and keep your feet planted. Control the bar, then press strong.';
-    if (text.includes('squat')) return 'Core tight, chest tall, knees tracking with toes. Give me smooth depth.';
-    if (text.includes('push')) return 'Brace your core and keep your body straight. Lower with control, then press strong.';
-    if (text.includes('plank')) return 'Squeeze glutes, ribs down, and hold one straight line. Stay locked in.';
-    if (text.includes('lunge')) return 'Step strong, torso tall, front knee tracking clean. Control the drop.';
-    if (this.hasAny(text, ['start', 'ready', 'next', 'go'])) return "Let's work! Give me controlled reps and keep your form sharp.";
-    if (this.hasAny(text, ['rest', 'break'])) return 'Good call. Breathe deep, shake it out, and be ready for the next set.';
-    return "I'm with you. Keep moving with clean form and finish this set strong.";
-  }
-
-  isFitnessRequest(text) {
-    return this.hasAny(text, [
-      'workout', 'exercise', 'set', 'rep', 'rest', 'weight', 'gym', 'lift', 'train',
-      'squat', 'pushup', 'push-up', 'bench', 'deadlift', 'lunge', 'plank', 'cardio',
-      'protein', 'meal', 'calorie', 'tired', 'quit', 'start', 'done', 'finished'
-    ]);
-  }
-
-  hasAny(text, words) {
-    return words.some((w) => text.includes(w));
-  }
 
   // ─── Camera ──────────────────────────────────────────────────────────────
 
@@ -221,53 +242,86 @@ class FormCorrectionApp {
   }
 
   async startCamera() {
-    if (!window.Pose || !window.Camera) {
-      this.setFeedback('MediaPipe could not load', ['Check your internet connection and reload this page.']);
-      return;
-    }
-
     this.isCameraChanging = true;
     this.setCameraButtonsDisabled(true);
-    this.cameraToggleButton.textContent = 'Starting camera...';
+    if (this.cameraToggleButton) this.cameraToggleButton.textContent = 'Starting camera...';
+    if (this.startButton) this.startButton.textContent = 'Starting camera...';
 
     try {
-      if (!this.pose) {
-        this.pose = new Pose({
-          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
-        });
-
-        this.pose.setOptions({
-          modelComplexity: 1,
-          smoothLandmarks: true,
-          enableSegmentation: false,
-          minDetectionConfidence: 0.55,
-          minTrackingConfidence: 0.55
-        });
-
-        this.pose.onResults((results) => this.onPoseResults(results));
+      // 1. Acquire raw webcam stream with constraint fallback
+      if (!this.video.srcObject) {
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }
+          });
+        } catch (constraintErr) {
+          console.warn('Ideal resolution constraint failed, attempting default video:', constraintErr);
+          stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        }
+        this.video.srcObject = stream;
       }
 
-      this.camera = new Camera(this.video, {
-        width: 1280,
-        height: 720,
-        onFrame: async () => {
-          if (this.isCameraRunning && this.pose) {
-            await this.pose.send({ image: this.video });
-          }
+      // 2. Wait until video metadata (videoWidth, videoHeight) is fully loaded
+      await new Promise((resolve) => {
+        if (this.video.readyState >= 1 && this.video.videoWidth > 0 && this.video.videoHeight > 0) {
+          resolve();
+        } else {
+          this.video.onloadedmetadata = () => resolve();
         }
       });
 
+      // 3. Play video stream and ensure readyState >= 2 (HAVE_CURRENT_DATA)
+      await this.video.play().catch((err) => console.warn('Video play promise warning:', err));
+
+      if (this.video.readyState < 2 || this.video.videoWidth === 0 || this.video.videoHeight === 0) {
+        await new Promise((resolve) => {
+          const checkReady = () => {
+            if (this.video.readyState >= 2 && this.video.videoWidth > 0 && this.video.videoHeight > 0) {
+              resolve();
+            } else {
+              setTimeout(checkReady, 40);
+            }
+          };
+          checkReady();
+        });
+      }
+
+      // 4. Initialize MediaPipe Pose without heavy segmentation
+      const PoseClass = window.Pose || (typeof Pose !== 'undefined' ? Pose : null);
+      if (PoseClass && !this.pose) {
+        try {
+          this.pose = new PoseClass({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+          });
+          this.pose.setOptions({
+            modelComplexity: 1,
+            smoothLandmarks: true,
+            enableSegmentation: false,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+          });
+          this.pose.onResults((results) => this.onPoseResults(results));
+        } catch (poseErr) {
+          console.warn('MediaPipe Pose instance warning:', poseErr);
+        }
+      }
+
+      // 5. Start processing video frame loop safely
       this.isCameraRunning = true;
-      await this.camera.start();
+      this.processVideoFrame();
+
       this.resizeCanvas();
       this.updateCameraButtons(true);
       this.setFeedback('Tracking body landmarks', ['Move through a controlled full repetition.']);
     } catch (error) {
+      console.error('Camera startup error:', error);
       this.isCameraRunning = false;
       this.updateCameraButtons(false);
       this.setFeedback('Unable to start camera', [
-        'Allow webcam permission in your browser.',
-        'Use HTTPS or localhost so camera access is available.'
+        error.message || 'Allow webcam permission in your browser settings.',
+        'Make sure no other application is using your webcam.',
+        'Use localhost or HTTPS so camera permissions are granted.'
       ]);
     } finally {
       this.isCameraChanging = false;
@@ -275,14 +329,46 @@ class FormCorrectionApp {
     }
   }
 
+  processVideoFrame() {
+    if (!this.isCameraRunning) return;
+    const now = Date.now();
+
+    // Verify video element is active, playing, readyState >= 2, and dimensions > 0 before sending to MediaPipe
+    const isVideoValid = 
+      this.video &&
+      this.video.readyState >= 2 &&
+      !this.video.paused &&
+      !this.video.ended &&
+      this.video.videoWidth > 0 &&
+      this.video.videoHeight > 0;
+
+    if (this.pose && isVideoValid && !this.isProcessingFrame && (now - this._lastFrameTime >= 28)) {
+      this._lastFrameTime = now;
+      this.isProcessingFrame = true;
+      try {
+        this.pose.send({ image: this.video })
+          .catch((e) => {
+            console.warn('Pose send frame warning:', e);
+            this.isProcessingFrame = false;
+          })
+          .finally(() => {
+            this.isProcessingFrame = false;
+          });
+      } catch (err) {
+        console.warn('Pose frame exception:', err);
+        this.isProcessingFrame = false;
+      }
+    }
+    requestAnimationFrame(() => this.processVideoFrame());
+  }
+
   stopCamera() {
-    if (this.camera && typeof this.camera.stop === 'function') this.camera.stop();
-    if (this.video.srcObject) {
+    this.isCameraRunning = false;
+    if (this.video && this.video.srcObject) {
       this.video.srcObject.getTracks().forEach((t) => t.stop());
       this.video.srcObject = null;
     }
     this.camera = null;
-    this.isCameraRunning = false;
     this.updateCameraButtons(false);
     this.clearCanvas();
     this.setFeedback('Camera turned off', ['Turn Camera On when you are ready to continue.']);
@@ -290,13 +376,13 @@ class FormCorrectionApp {
 
   updateCameraButtons(isRunning) {
     const label = isRunning ? 'Turn Camera Off' : 'Turn Camera On';
-    this.cameraToggleButton.textContent = label;
-    this.startButton.textContent = label;
+    if (this.cameraToggleButton) this.cameraToggleButton.textContent = label;
+    if (this.startButton) this.startButton.textContent = label;
   }
 
   setCameraButtonsDisabled(isDisabled) {
-    this.cameraToggleButton.disabled = isDisabled;
-    this.startButton.disabled = isDisabled;
+    if (this.cameraToggleButton) this.cameraToggleButton.disabled = isDisabled;
+    if (this.startButton) this.startButton.disabled = isDisabled;
   }
 
   // ─── Session ─────────────────────────────────────────────────────────────
@@ -305,10 +391,11 @@ class FormCorrectionApp {
     this.repCount = 0;
     this.currentState = 'up';
     this.lastRepAt = 0;
-    this.lastExercise = this.exerciseSelect.value;
+    this.lastExercise = this.exerciseSelect ? this.exerciseSelect.value : 'squat';
+    this._lastPreviewEx = null;
     this._resetBuffer();
-    this.ui.reps.textContent = '0';
-    this.ui.state.textContent = 'Up';
+    if (this.ui.reps) this.ui.reps.textContent = '0';
+    if (this.ui.state) this.ui.state.textContent = 'Up';
     this.updateScore(0);
     this.setFeedback('Session reset', ['Begin with a steady starting position.']);
     this.updatePreviewImage();
@@ -316,21 +403,62 @@ class FormCorrectionApp {
 
   updatePreviewImage() {
     const previewImg = document.getElementById('exercisePreviewImg');
-    if (previewImg) {
-      previewImg.src = `assets/images/exercises/${this.exerciseSelect.value}.png`;
+    if (!previewImg || !this.exerciseSelect) return;
+
+    const val = this.exerciseSelect.value;
+    if (val === this._lastPreviewEx) return;
+    this._lastPreviewEx = val;
+
+    previewImg.onerror = () => {
+      previewImg.onerror = null;
+      previewImg.src = 'assets/images/exercises/squat.png';
+    };
+    previewImg.src = `assets/images/exercises/${val}.png`;
+  }
+
+  // ─── Precise Coordinate Bounds & Canvas Scaling ────────────────────────────
+
+  getRenderedVideoBounds() {
+    const containerWidth = this._cachedWidth || (this.canvas ? this.canvas.clientWidth : 800) || 800;
+    const containerHeight = this._cachedHeight || (this.canvas ? this.canvas.clientHeight : 500) || 500;
+    const videoWidth = (this.video && this.video.videoWidth) ? this.video.videoWidth : 1280;
+    const videoHeight = (this.video && this.video.videoHeight) ? this.video.videoHeight : 720;
+
+    const containerRatio = containerWidth / containerHeight;
+    const videoRatio = videoWidth / videoHeight;
+
+    let renderWidth, renderHeight, offsetX, offsetY;
+
+    if (containerRatio > videoRatio) {
+      renderHeight = containerHeight;
+      renderWidth = containerHeight * videoRatio;
+      offsetX = (containerWidth - renderWidth) / 2;
+      offsetY = 0;
+    } else {
+      renderWidth = containerWidth;
+      renderHeight = containerWidth / videoRatio;
+      offsetX = 0;
+      offsetY = (containerHeight - renderHeight) / 2;
     }
+
+    return { renderWidth, renderHeight, offsetX, offsetY, containerWidth, containerHeight };
   }
 
   resizeCanvas() {
+    if (!this.canvas) return;
     const rect = this.canvas.getBoundingClientRect();
-    this.canvas.width = Math.max(1, Math.round(rect.width));
-    this.canvas.height = Math.max(1, Math.round(rect.height));
-    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const dpr = window.devicePixelRatio || 1;
+    this._cachedWidth = Math.max(1, Math.round(rect.width));
+    this._cachedHeight = Math.max(1, Math.round(rect.height));
+    this.canvas.width = Math.round(this._cachedWidth * dpr);
+    this.canvas.height = Math.round(this._cachedHeight * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
   clearCanvas() {
     this.resizeCanvas();
-    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    const bounds = this.getRenderedVideoBounds();
+    this.ctx.clearRect(0, 0, bounds.containerWidth, bounds.containerHeight);
   }
 
   // ─── Pose Processing ─────────────────────────────────────────────────────
@@ -338,81 +466,270 @@ class FormCorrectionApp {
   onPoseResults(results) {
     if (!this.isCameraRunning) return;
 
-    this.resizeCanvas();
-    const width = this.canvas.clientWidth;
-    const height = this.canvas.clientHeight;
-
-    this.ctx.clearRect(0, 0, width, height);
-    this.ctx.save();
-    this.ctx.scale(-1, 1);
-    this.ctx.translate(-width, 0);
-    this.ctx.drawImage(results.image, 0, 0, width, height);
-    this.ctx.restore();
+    const bounds = this.getRenderedVideoBounds();
+    this.ctx.clearRect(0, 0, bounds.containerWidth, bounds.containerHeight);
 
     if (!results.poseLandmarks) {
+      this._prevLandmarks = null;
       this.updateScore(0);
       this.setFeedback('Step into frame', ['Make sure hips, shoulders, knees, and ankles are visible.']);
       return;
     }
 
-    const metrics = this.calculateMetrics(results.poseLandmarks);
-    this.drawSkeleton(results.poseLandmarks, metrics, width, height);
+    const landmarks = this.smoothLandmarks(results.poseLandmarks);
+    const metrics = this.calculateMetrics(landmarks);
 
-    if (this.exerciseSelect.value !== this.lastExercise) this.resetSession();
+    // ── Off-axis body rotation detection ──
+    const lShoulder = landmarks[11];
+    const rShoulder = landmarks[12];
+    if (lShoulder && rShoulder) {
+      const zDiff = Math.abs((lShoulder.z || 0) - (rShoulder.z || 0));
+      if (zDiff > 0.25) {
+        this.updateScore(0);
+        this.setFeedback('Body angle too extreme', [
+          'Face the camera more squarely for accurate tracking.',
+          'Use a side view for squats/lunges or front view for jumping jacks.'
+        ]);
+        this.drawSkeleton(landmarks, metrics, bounds);
+        this.drawHudOverlay(bounds, metrics);
+        return;
+      }
+    }
+
+    this.drawSkeleton(landmarks, metrics, bounds);
+    this.drawHudOverlay(bounds, metrics);
+
+    if (this.exerciseSelect && this.exerciseSelect.value !== this.lastExercise) this.resetSession();
 
     this.analyzeCurrentExercise(metrics);
   }
 
-  // ─── Skeleton Drawing ─────────────────────────────────────────────────────
+  // ─── High-Tech Neon Vision HUD Skeleton Renderer ───────────────────────────
 
-  drawSkeleton(landmarks, metrics, width, height) {
+  drawSkeleton(landmarks, metrics, bounds) {
     const statusMap = this.getJointStatusMap(metrics);
     this.ctx.save();
-    this.ctx.scale(-1, 1);
-    this.ctx.translate(-width, 0);
-    statusMap.segments.forEach((seg) => this.drawSegment(landmarks[seg.from], landmarks[seg.to], width, height, seg.color));
-    Object.entries(statusMap.joints).forEach(([index, color]) => this.drawJoint(landmarks[Number(index)], width, height, color));
+
+    const mapPt = (lmPt) => {
+      if (!lmPt) return null;
+      return {
+        x: bounds.offsetX + lmPt.x * bounds.renderWidth,
+        y: bounds.offsetY + lmPt.y * bounds.renderHeight,
+        visibility: lmPt.visibility !== undefined ? lmPt.visibility : 1
+      };
+    };
+
+    // 1. Draw connecting bones (Electric neon glowing laser lines)
+    statusMap.segments.forEach((seg) => {
+      const ptA = mapPt(landmarks[seg.from]);
+      const ptB = mapPt(landmarks[seg.to]);
+      this.drawSegment(ptA, ptB, seg.color);
+    });
+
+    // 2. Draw power joint nodes
+    Object.entries(statusMap.joints).forEach(([index, color]) => {
+      const pt = mapPt(landmarks[Number(index)]);
+      this.drawJoint(pt, color);
+    });
+
+    // 3. Draw real-time joint angle badge labels
+    const lm = PoseLandmarkIndex;
+    const ex = this.exerciseSelect ? this.exerciseSelect.value : 'squat';
+    const correctColor = this.colors.correct;
+
+    if (ex === 'squat') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_KNEE]), metrics.leftKnee, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.RIGHT_KNEE]), metrics.rightKnee, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_HIP]), metrics.torsoAngle, correctColor);
+    } else if (ex === 'pushup') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_ELBOW]), metrics.leftElbow, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.RIGHT_ELBOW]), metrics.rightElbow, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_SHOULDER]), metrics.leftShoulder, correctColor);
+    } else if (ex === 'bicep-curl') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_ELBOW]), metrics.leftElbow, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.RIGHT_ELBOW]), metrics.rightElbow, correctColor);
+    } else if (ex === 'shoulder-press') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_ELBOW]), metrics.leftElbow, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.RIGHT_ELBOW]), metrics.rightElbow, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_SHOULDER]), metrics.leftShoulder, correctColor);
+    } else if (ex === 'deadlift') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_HIP]), metrics.torsoAngle, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_KNEE]), metrics.leftKnee, correctColor);
+    } else if (ex === 'glute-bridge') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_HIP]), metrics.torsoAngle, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_KNEE]), metrics.leftKnee, correctColor);
+    } else if (ex === 'high-knees') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_KNEE]), metrics.leftKnee, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.RIGHT_KNEE]), metrics.rightKnee, correctColor);
+    } else if (ex === 'crunch') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_HIP]), metrics.torsoAngle, correctColor);
+    } else if (ex === 'burpee') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_ELBOW]), metrics.leftElbow, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_KNEE]), metrics.leftKnee, correctColor);
+    } else if (ex === 'lunge') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_KNEE]), metrics.leftKnee, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.RIGHT_KNEE]), metrics.rightKnee, correctColor);
+    } else if (ex === 'plank') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_HIP]), metrics.torsoAngle, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_KNEE]), metrics.leftKnee, correctColor);
+    } else if (ex === 'jumping-jack') {
+      this.drawAngleBadge(mapPt(landmarks[lm.LEFT_SHOULDER]), metrics.leftShoulder, correctColor);
+      this.drawAngleBadge(mapPt(landmarks[lm.RIGHT_SHOULDER]), metrics.rightShoulder, correctColor);
+    }
+
     this.ctx.restore();
   }
 
-  drawSegment(from, to, width, height, color) {
-    if (!from || !to) return;
+  drawSegment(ptA, ptB, color) {
+    if (!ptA || !ptB || ptA.visibility < 0.35 || ptB.visibility < 0.35) return;
+    this.ctx.save();
+
+    // Primary anatomical stroke line (crisp & clean, no heavy artificial blur)
     this.ctx.beginPath();
-    this.ctx.moveTo(from.x * width, from.y * height);
-    this.ctx.lineTo(to.x * width, to.y * height);
+    this.ctx.moveTo(ptA.x, ptA.y);
+    this.ctx.lineTo(ptB.x, ptB.y);
     this.ctx.strokeStyle = color;
-    this.ctx.lineWidth = 5;
+    this.ctx.lineWidth = 3.5;
     this.ctx.lineCap = 'round';
+    this.ctx.lineJoin = 'round';
+    this.ctx.globalAlpha = 0.88;
     this.ctx.stroke();
+
+    // High-contrast inner core line for human-engineered precision
+    this.ctx.beginPath();
+    this.ctx.moveTo(ptA.x, ptA.y);
+    this.ctx.lineTo(ptB.x, ptB.y);
+    this.ctx.strokeStyle = '#ffffff';
+    this.ctx.lineWidth = 1.2;
+    this.ctx.lineCap = 'round';
+    this.ctx.globalAlpha = 0.95;
+    this.ctx.stroke();
+
+    this.ctx.restore();
   }
 
-  drawJoint(point, width, height, color) {
-    if (!point) return;
+  drawJoint(pt, color) {
+    if (!pt || pt.visibility < 0.35) return;
+    this.ctx.save();
+
+    // Clean ergonomic joint circle
     this.ctx.beginPath();
-    this.ctx.arc(point.x * width, point.y * height, 6, 0, Math.PI * 2);
+    this.ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
     this.ctx.fillStyle = color;
-    this.ctx.strokeStyle = '#050505';
-    this.ctx.lineWidth = 2;
+    this.ctx.globalAlpha = 0.9;
+    this.ctx.fill();
+
+    // Inner white node center
+    this.ctx.beginPath();
+    this.ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2);
+    this.ctx.fillStyle = '#ffffff';
+    this.ctx.globalAlpha = 1.0;
+    this.ctx.fill();
+
+    this.ctx.restore();
+  }
+
+  drawAngleBadge(pt, angleVal, color) {
+    if (!pt || pt.visibility < 0.35) return;
+    this.ctx.save();
+    const text = `${Math.round(angleVal)}°`;
+    this.ctx.font = '600 12px Inter, system-ui, -apple-system, sans-serif';
+    const textWidth = this.ctx.measureText(text).width;
+    const paddingX = 8;
+    const boxW = textWidth + paddingX * 2;
+    const boxH = 20;
+    const bx = pt.x - boxW / 2;
+    const by = pt.y - 18;
+
+    // Flip horizontal transform for badge box & text so text remains unmirrored and readable
+    this.ctx.translate(pt.x, by - boxH / 2);
+    this.ctx.scale(-1, 1);
+    this.ctx.translate(-pt.x, -(by - boxH / 2));
+
+    // Dark glassmorphism pill box with crisp border
+    this.ctx.beginPath();
+    if (typeof this.ctx.roundRect === 'function') {
+      this.ctx.roundRect(bx, by - boxH + 4, boxW, boxH, 4);
+    } else {
+      this.ctx.rect(bx, by - boxH + 4, boxW, boxH);
+    }
+    this.ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    this.ctx.strokeStyle = color;
+    this.ctx.lineWidth = 1.2;
     this.ctx.fill();
     this.ctx.stroke();
+
+    // Crisp text
+    this.ctx.fillStyle = '#ffffff';
+    this.ctx.textAlign = 'center';
+    this.ctx.fillText(text, pt.x, by - 2);
+    this.ctx.restore();
+  }
+
+  drawHudOverlay(bounds) {
+    this.ctx.save();
+    const w = bounds.containerWidth;
+    const h = bounds.containerHeight;
+    const margin = 20;
+    const len = 20;
+
+    this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    this.ctx.lineWidth = 1.5;
+
+    // Top-Left corner bracket
+    this.ctx.beginPath();
+    this.ctx.moveTo(margin, margin + len);
+    this.ctx.lineTo(margin, margin);
+    this.ctx.lineTo(margin + len, margin);
+    this.ctx.stroke();
+
+    // Bottom-Left corner bracket
+    this.ctx.beginPath();
+    this.ctx.moveTo(margin, h - margin - len);
+    this.ctx.lineTo(margin, h - margin);
+    this.ctx.lineTo(margin + len, h - margin);
+    this.ctx.stroke();
+
+    // Bottom-Right corner bracket
+    this.ctx.beginPath();
+    this.ctx.moveTo(w - margin - len, h - margin);
+    this.ctx.lineTo(w - margin, h - margin);
+    this.ctx.lineTo(w - margin, h - margin - len);
+    this.ctx.stroke();
+
+    // Top-Right corner bracket
+    this.ctx.beginPath();
+    this.ctx.moveTo(w - margin - len, margin);
+    this.ctx.lineTo(w - margin, margin);
+    this.ctx.lineTo(w - margin, margin + len);
+    this.ctx.stroke();
+
+    this.ctx.restore();
   }
 
   getJointStatusMap(metrics) {
-    switch (this.exerciseSelect.value) {
-      case 'pushup':       return this.getPushupJointStatusMap(metrics);
-      case 'lunge':        return this.getLungeJointStatusMap(metrics);
-      case 'plank':        return this.getPlankJointStatusMap(metrics);
-      case 'jumping-jack': return this.getJumpingJackJointStatusMap(metrics);
+    switch (this.exerciseSelect ? this.exerciseSelect.value : 'squat') {
+      case 'pushup':
+      case 'bicep-curl':
+      case 'shoulder-press': return this.getPushupJointStatusMap(metrics);
+      case 'lunge':
+      case 'glute-bridge':   return this.getLungeJointStatusMap(metrics);
+      case 'plank':
+      case 'crunch':         return this.getPlankJointStatusMap(metrics);
+      case 'jumping-jack':   return this.getJumpingJackJointStatusMap(metrics);
+      case 'deadlift':
+      case 'high-knees':
+      case 'burpee':
       case 'squat':
-      default:             return this.getSquatJointStatusMap(metrics);
+      default:               return this.getSquatJointStatusMap(metrics);
     }
   }
 
   getSquatJointStatusMap(metrics) {
     const lm = PoseLandmarkIndex;
     const joints = {}, segments = [];
-    const lk = this.statusColor(metrics.leftKnee <= 110 || metrics.leftKnee >= 150);
-    const rk = this.statusColor(metrics.rightKnee <= 110 || metrics.rightKnee >= 150);
+    const lk = this.statusColor(metrics.kneeAligned);
+    const rk = this.statusColor(metrics.kneeAligned);
     const back = this.statusColor(metrics.torsoAngle <= 30);
     const hip = this.statusColor(metrics.kneeAligned);
     const ankle = this.statusColor(metrics.leftAnkle >= 50 && metrics.leftAnkle <= 130 && metrics.rightAnkle >= 50 && metrics.rightAnkle <= 130);
@@ -572,26 +889,30 @@ class FormCorrectionApp {
   // ─── Metrics Calculation ──────────────────────────────────────────────────
 
   calculateMetrics(landmarks) {
+    if (!landmarks) return this.emptyMetrics();
     const lm = PoseLandmarkIndex;
-    const leftKnee      = this.calculateAngle(landmarks[lm.LEFT_HIP],      landmarks[lm.LEFT_KNEE],   landmarks[lm.LEFT_ANKLE]);
-    const rightKnee     = this.calculateAngle(landmarks[lm.RIGHT_HIP],     landmarks[lm.RIGHT_KNEE],  landmarks[lm.RIGHT_ANKLE]);
-    const leftElbow     = this.calculateAngle(landmarks[lm.LEFT_SHOULDER],  landmarks[lm.LEFT_ELBOW],  landmarks[lm.LEFT_WRIST]);
-    const rightElbow    = this.calculateAngle(landmarks[lm.RIGHT_SHOULDER], landmarks[lm.RIGHT_ELBOW], landmarks[lm.RIGHT_WRIST]);
-    const leftAnkle     = this.calculateAngle(landmarks[lm.LEFT_KNEE],      landmarks[lm.LEFT_ANKLE],  landmarks[lm.LEFT_FOOT_INDEX]);
-    const rightAnkle    = this.calculateAngle(landmarks[lm.RIGHT_KNEE],     landmarks[lm.RIGHT_ANKLE], landmarks[lm.RIGHT_FOOT_INDEX]);
-    const leftShoulder  = this.calculateAngle(landmarks[lm.LEFT_ELBOW],     landmarks[lm.LEFT_SHOULDER], landmarks[lm.LEFT_HIP]);
-    const rightShoulder = this.calculateAngle(landmarks[lm.RIGHT_ELBOW],    landmarks[lm.RIGHT_SHOULDER], landmarks[lm.RIGHT_HIP]);
 
-    const leftShoulderPt  = landmarks[lm.LEFT_SHOULDER];
-    const rightShoulderPt = landmarks[lm.RIGHT_SHOULDER];
-    const leftHip         = landmarks[lm.LEFT_HIP];
-    const rightHip        = landmarks[lm.RIGHT_HIP];
-    const leftKneePt      = landmarks[lm.LEFT_KNEE];
-    const rightKneePt     = landmarks[lm.RIGHT_KNEE];
-    const leftAnklePt     = landmarks[lm.LEFT_ANKLE];
-    const rightAnklePt    = landmarks[lm.RIGHT_ANKLE];
-    const leftWrist       = landmarks[lm.LEFT_WRIST];
-    const rightWrist      = landmarks[lm.RIGHT_WRIST];
+    const getLm = (index) => landmarks[index] || { x: 0, y: 0, z: 0, visibility: 0 };
+
+    const leftKnee      = this.calculateAngle(getLm(lm.LEFT_HIP),      getLm(lm.LEFT_KNEE),   getLm(lm.LEFT_ANKLE));
+    const rightKnee     = this.calculateAngle(getLm(lm.RIGHT_HIP),     getLm(lm.RIGHT_KNEE),  getLm(lm.RIGHT_ANKLE));
+    const leftElbow     = this.calculateAngle(getLm(lm.LEFT_SHOULDER),  getLm(lm.LEFT_ELBOW),  getLm(lm.LEFT_WRIST));
+    const rightElbow    = this.calculateAngle(getLm(lm.RIGHT_SHOULDER), getLm(lm.RIGHT_ELBOW), getLm(lm.RIGHT_WRIST));
+    const leftAnkle     = this.calculateAngle(getLm(lm.LEFT_KNEE),      getLm(lm.LEFT_ANKLE),  getLm(lm.LEFT_FOOT_INDEX));
+    const rightAnkle    = this.calculateAngle(getLm(lm.RIGHT_KNEE),     getLm(lm.RIGHT_ANKLE), getLm(lm.RIGHT_FOOT_INDEX));
+    const leftShoulder  = this.calculateAngle(getLm(lm.LEFT_ELBOW),     getLm(lm.LEFT_SHOULDER), getLm(lm.LEFT_HIP));
+    const rightShoulder = this.calculateAngle(getLm(lm.RIGHT_ELBOW),    getLm(lm.RIGHT_SHOULDER), getLm(lm.RIGHT_HIP));
+
+    const leftShoulderPt  = getLm(lm.LEFT_SHOULDER);
+    const rightShoulderPt = getLm(lm.RIGHT_SHOULDER);
+    const leftHip         = getLm(lm.LEFT_HIP);
+    const rightHip        = getLm(lm.RIGHT_HIP);
+    const leftKneePt      = getLm(lm.LEFT_KNEE);
+    const rightKneePt     = getLm(lm.RIGHT_KNEE);
+    const leftAnklePt     = getLm(lm.LEFT_ANKLE);
+    const rightAnklePt    = getLm(lm.RIGHT_ANKLE);
+    const leftWrist       = getLm(lm.LEFT_WRIST);
+    const rightWrist      = getLm(lm.RIGHT_WRIST);
 
     const shoulderMid  = this.midpoint(leftShoulderPt, rightShoulderPt);
     const hipMid       = this.midpoint(leftHip, rightHip);
@@ -630,6 +951,19 @@ class FormCorrectionApp {
     };
   }
 
+  emptyMetrics() {
+    return {
+      leftKnee: 0, rightKnee: 0, avgKnee: 0,
+      leftElbow: 0, rightElbow: 0, avgElbow: 0,
+      leftAnkle: 0, rightAnkle: 0, leftShoulder: 0, rightShoulder: 0,
+      lowestKnee: 0, highestKnee: 0, torsoAngle: 0,
+      hipY: 0, shoulderY: 0, wristY: 0, ankleY: 0,
+      kneeGap: 0, ankleGap: 0, shoulderGap: 0, kneeAligned: true,
+      bodyLineStable: true, shouldersLevel: true,
+      armsOverhead: false, feetOpen: false, visibility: 0
+    };
+  }
+
   calculateAngle(a, b, c) {
     if (!a || !b || !c) return 0;
     const ab = { x: a.x - b.x, y: a.y - b.y };
@@ -643,6 +977,7 @@ class FormCorrectionApp {
   }
 
   calculateTorsoAngle(shoulderMid, hipMid) {
+    if (!shoulderMid || !hipMid) return 90;
     const dx = Math.abs(shoulderMid.x - hipMid.x);
     const dy = Math.abs(shoulderMid.y - hipMid.y);
     if (!dy) return 90;
@@ -650,11 +985,12 @@ class FormCorrectionApp {
   }
 
   midpoint(a, b) {
+    if (!a || !b) return { x: 0, y: 0, z: 0, visibility: 0 };
     return {
       x: (a.x + b.x) / 2,
       y: (a.y + b.y) / 2,
       z: ((a.z || 0) + (b.z || 0)) / 2,
-      visibility: ((a.visibility || 0) + (b.visibility || 0)) / 2
+      visibility: ((a.visibility !== undefined ? a.visibility : 1) + (b.visibility !== undefined ? b.visibility : 1)) / 2
     };
   }
 
@@ -665,13 +1001,20 @@ class FormCorrectionApp {
   // ─── Exercise Analysers ───────────────────────────────────────────────────
 
   analyzeCurrentExercise(metrics) {
-    switch (this.exerciseSelect.value) {
-      case 'pushup':       this.analyzePushup(metrics);      break;
-      case 'lunge':        this.analyzeLunge(metrics);       break;
-      case 'plank':        this.analyzePlank(metrics);       break;
-      case 'jumping-jack': this.analyzeJumpingJack(metrics); break;
+    switch (this.exerciseSelect ? this.exerciseSelect.value : 'squat') {
+      case 'pushup':         this.analyzePushup(metrics);         break;
+      case 'bicep-curl':     this.analyzeBicepCurl(metrics);     break;
+      case 'shoulder-press': this.analyzeShoulderPress(metrics); break;
+      case 'lunge':          this.analyzeLunge(metrics);          break;
+      case 'deadlift':       this.analyzeDeadlift(metrics);       break;
+      case 'glute-bridge':   this.analyzeGluteBridge(metrics);   break;
+      case 'high-knees':     this.analyzeHighKnees(metrics);     break;
+      case 'crunch':         this.analyzeCrunch(metrics);        break;
+      case 'burpee':         this.analyzeBurpee(metrics);        break;
+      case 'plank':          this.analyzePlank(metrics);          break;
+      case 'jumping-jack':   this.analyzeJumpingJack(metrics);    break;
       case 'squat':
-      default:             this.analyzeSquat(metrics);       break;
+      default:               this.analyzeSquat(metrics);          break;
     }
   }
 
@@ -704,7 +1047,7 @@ class FormCorrectionApp {
     if (isUp && this.currentState === 'down') {
       this.currentState = 'up';
       this.ui.state.textContent = 'Up';
-      this.registerRep();
+      this.registerRep(score);
       feedback.unshift('Rep Counted ✓');
     }
 
@@ -736,7 +1079,7 @@ class FormCorrectionApp {
     if (isUp && this.currentState === 'down') {
       this.currentState = 'up';
       this.ui.state.textContent = 'Up';
-      this.registerRep();
+      this.registerRep(score);
       feedback.unshift('Rep Counted ✓');
     }
 
@@ -772,7 +1115,7 @@ class FormCorrectionApp {
     if (isUp && this.currentState === 'down') {
       this.currentState = 'up';
       this.ui.state.textContent = 'Up';
-      this.registerRep();
+      this.registerRep(score);
       feedback.unshift('Rep Counted ✓');
     }
 
@@ -828,11 +1171,215 @@ class FormCorrectionApp {
     if (isClosed && this.currentState === 'down') {
       this.currentState = 'up';     // back to closed
       this.ui.state.textContent = 'Closed';
-      this.registerRep();
+      this.registerRep(score);
       feedback.unshift('Rep Counted ✓');
     }
 
     if (!feedback.length) feedback.push('Perfect Form');
+    this.updateScore(score);
+    this.setFeedback(feedback[0], feedback);
+  }
+
+  // ── Bicep Curl ───────────────────────────────────────────────────────────
+  // Down: arms extended (avgElbow > 145°)
+  // Up: arms curled (avgElbow < 65°)
+  analyzeBicepCurl(metrics) {
+    const feedback = [];
+    let score = 100;
+
+    const smElbow = this._smoothAngle(metrics.avgElbow);
+    const isDown = smElbow > 145;
+    const isUp   = smElbow < 65;
+
+    if (metrics.visibility < 0.45) { score -= 25; feedback.push('Keep your arms visible'); }
+    if (metrics.torsoAngle > 25)   { score -= 20; feedback.push('Avoid swinging your back'); }
+    if (Math.abs(metrics.leftElbow - metrics.rightElbow) > 28) { score -= 15; feedback.push('Curl both arms evenly'); }
+
+    if (isDown && this.currentState === 'up') {
+      this.currentState = 'down';
+      this.ui.state.textContent = 'Extended';
+    }
+    if (isUp && (this.currentState === 'down' || this.currentState === 'up')) {
+      if (this.currentState === 'down') {
+        this.currentState = 'up';
+        this.ui.state.textContent = 'Curled';
+        this.registerRep(score);
+        feedback.unshift('Rep Counted ✓');
+      }
+    }
+
+    if (!feedback.length) feedback.push('Great Bicep Activation!');
+    this.updateScore(score);
+    this.setFeedback(feedback[0], feedback);
+  }
+
+  // ── Shoulder Press ───────────────────────────────────────────────────────
+  // Down: elbows bent (avgElbow < 95°)
+  // Up: arms pressed overhead (avgElbow > 155° and armsOverhead)
+  analyzeShoulderPress(metrics) {
+    const feedback = [];
+    let score = 100;
+
+    const smElbow = this._smoothAngle(metrics.avgElbow);
+    const isDown = smElbow < 95;
+    const isUp   = smElbow > 150 && metrics.armsOverhead;
+
+    if (metrics.visibility < 0.45) { score -= 25; feedback.push('Keep your upper body visible'); }
+    if (metrics.torsoAngle > 24)   { score -= 22; feedback.push('Keep core tight — don’t arch back'); }
+    if (!metrics.shouldersLevel)   { score -= 15; feedback.push('Press evenly with both shoulders'); }
+
+    if (isDown && this.currentState === 'up') {
+      this.currentState = 'down';
+      this.ui.state.textContent = 'Bottom';
+    }
+    if (isUp && this.currentState === 'down') {
+      this.currentState = 'up';
+      this.ui.state.textContent = 'Lockout';
+      this.registerRep(score);
+      feedback.unshift('Rep Counted ✓');
+    }
+
+    if (!feedback.length) feedback.push('Strong Overhead Press!');
+    this.updateScore(score);
+    this.setFeedback(feedback[0], feedback);
+  }
+
+  // ── Deadlift ─────────────────────────────────────────────────────────────
+  // Down: hip hinge (torsoAngle > 35°)
+  // Up: standing tall (torsoAngle < 15°)
+  analyzeDeadlift(metrics) {
+    const feedback = [];
+    let score = 100;
+
+    const isDown = metrics.torsoAngle > 35;
+    const isUp   = metrics.torsoAngle < 15;
+
+    if (metrics.visibility < 0.5)  { score -= 25; feedback.push('Keep your full body visible'); }
+    if (metrics.torsoAngle > 55)   { score -= 30; feedback.push('Don’t round your lower back'); }
+    if (metrics.avgKnee < 85)      { score -= 18; feedback.push('Hinge at hips, don’t squat'); }
+
+    if (isDown && this.currentState === 'up') {
+      this.currentState = 'down';
+      this.ui.state.textContent = 'Hinged';
+    }
+    if (isUp && this.currentState === 'down') {
+      this.currentState = 'up';
+      this.ui.state.textContent = 'Lockout';
+      this.registerRep(score);
+      feedback.unshift('Rep Counted ✓');
+    }
+
+    if (!feedback.length) feedback.push('Solid Posterior Chain Hinge!');
+    this.updateScore(score);
+    this.setFeedback(feedback[0], feedback);
+  }
+
+  // ── Glute Bridge ─────────────────────────────────────────────────────────
+  // Down: hips low
+  // Up: hips fully extended (torsoAngle < 15°)
+  analyzeGluteBridge(metrics) {
+    const feedback = [];
+    let score = 100;
+
+    const isDown = metrics.torsoAngle > 30;
+    const isUp   = metrics.torsoAngle < 15;
+
+    if (metrics.visibility < 0.45) { score -= 25; feedback.push('Keep your hips visible'); }
+    if (isDown && this.currentState === 'up') {
+      this.currentState = 'down';
+      this.ui.state.textContent = 'Bottom';
+    }
+    if (isUp && this.currentState === 'down') {
+      this.currentState = 'up';
+      this.ui.state.textContent = 'Bridge Peak';
+      this.registerRep(score);
+      feedback.unshift('Rep Counted ✓');
+    }
+
+    if (!feedback.length) feedback.push('Squeeze Glutes at Top!');
+    this.updateScore(score);
+    this.setFeedback(feedback[0], feedback);
+  }
+
+  // ── High Knees ───────────────────────────────────────────────────────────
+  // Alternating knee drive
+  analyzeHighKnees(metrics) {
+    const feedback = [];
+    let score = 100;
+
+    const isKneeHigh = metrics.lowestKnee < 90;
+
+    if (metrics.visibility < 0.5) { score -= 25; feedback.push('Keep legs visible'); }
+    if (metrics.torsoAngle > 25)  { score -= 18; feedback.push('Stay upright'); }
+
+    if (isKneeHigh && this.currentState === 'up') {
+      this.currentState = 'down';
+      this.ui.state.textContent = 'High Knee';
+    }
+    if (!isKneeHigh && this.currentState === 'down') {
+      this.currentState = 'up';
+      this.ui.state.textContent = 'Landing';
+      this.registerRep(score);
+      feedback.unshift('Rep Counted ✓');
+    }
+
+    if (!feedback.length) feedback.push('Keep Up the Tempo!');
+    this.updateScore(score);
+    this.setFeedback(feedback[0], feedback);
+  }
+
+  // ── Crunch ───────────────────────────────────────────────────────────────
+  // Down: lying flat (torsoAngle < 15°)
+  // Up: crunched up (torsoAngle > 28°)
+  analyzeCrunch(metrics) {
+    const feedback = [];
+    let score = 100;
+
+    const isUp   = metrics.torsoAngle > 28;
+    const isDown = metrics.torsoAngle < 15;
+
+    if (metrics.visibility < 0.45) { score -= 25; feedback.push('Keep torso visible'); }
+
+    if (isDown && this.currentState === 'up') {
+      this.currentState = 'down';
+      this.ui.state.textContent = 'Flat';
+    }
+    if (isUp && this.currentState === 'down') {
+      this.currentState = 'up';
+      this.ui.state.textContent = 'Crunch';
+      this.registerRep(score);
+      feedback.unshift('Rep Counted ✓');
+    }
+
+    if (!feedback.length) feedback.push('Engage Core Muscles!');
+    this.updateScore(score);
+    this.setFeedback(feedback[0], feedback);
+  }
+
+  // ── Burpee ───────────────────────────────────────────────────────────────
+  // Down: pushup/plank position
+  // Up: standing jump position
+  analyzeBurpee(metrics) {
+    const feedback = [];
+    let score = 100;
+
+    const isDown = metrics.bodyLineStable || metrics.avgElbow < 100;
+    const isUp   = !metrics.bodyLineStable && metrics.armsOverhead;
+
+    if (metrics.visibility < 0.45) { score -= 25; feedback.push('Keep full body in view'); }
+
+    if (isDown && this.currentState === 'up') {
+      this.currentState = 'down';
+      this.ui.state.textContent = 'Plank/Drop';
+    }
+    if (isUp && this.currentState === 'down') {
+      this.currentState = 'up';
+      this.ui.state.textContent = 'Jump Peak';
+      this.registerRep(score);
+      feedback.unshift('Rep Counted ✓');
+    }
+
+    if (!feedback.length) feedback.push('Explosive Movement!');
     this.updateScore(score);
     this.setFeedback(feedback[0], feedback);
   }
@@ -844,30 +1391,53 @@ class FormCorrectionApp {
     if (now - this.lastRepAt < this._minRepGap()) return;
     this.repCount += 1;
     this.lastRepAt = now;
-    this.ui.reps.textContent = String(this.repCount);
+    if (this.ui.reps) this.ui.reps.textContent = String(this.repCount);
+    this.playSuccessRepSound();
 
-    // Flash the rep counter for visual feedback
-    this.ui.reps.classList.remove('rep-flash');
-    void this.ui.reps.offsetWidth; // reflow
-    this.ui.reps.classList.add('rep-flash');
+    // Spoken Audio Voice Feedback
+    const repMsg = `Rep ${this.repCount}`;
+    this.speakVoiceFeedback(repMsg);
   }
 
   // ─── Score & Feedback ─────────────────────────────────────────────────────
 
   updateScore(score) {
     const s = Math.max(0, Math.min(100, Math.round(score)));
-    this.ui.score.textContent = String(s);
-    this.ui.scoreMeter.style.width = `${s}%`;
+    if (s === this._lastScore) return;
+    this._lastScore = s;
+    if (this.ui.score) this.ui.score.textContent = String(s);
+    if (this.ui.scoreMeter) this.ui.scoreMeter.style.width = `${s}%`;
+
+    // Trigger low form warning sound if score drops below 60, rate-limited to every 4.5s
+    if (s < 60 && s > 0 && this.isCameraRunning) {
+      const now = Date.now();
+      if (now - this.lastWarningAt > 4500) {
+        this.lastWarningAt = now;
+        this.playWarningSound();
+      }
+    }
   }
 
-  setFeedback(primary, messages) {
-    this.ui.primaryFeedback.textContent = primary;
-    this.ui.feedbackList.innerHTML = '';
-    messages.slice(0, 4).forEach((msg) => {
-      const li = document.createElement('li');
-      li.textContent = msg;
-      this.ui.feedbackList.appendChild(li);
-    });
+  setFeedback(primary, messages = []) {
+    const msgKey = primary + '|' + (messages ? messages.join(';') : '');
+    if (msgKey === this._lastMsgKey) return;
+    this._lastMsgKey = msgKey;
+
+    if (this.ui.primaryFeedback) this.ui.primaryFeedback.textContent = primary;
+    if (this.ui.feedbackList) {
+      this.ui.feedbackList.innerHTML = '';
+      messages.slice(0, 4).forEach((msg) => {
+        const li = document.createElement('li');
+        li.textContent = msg;
+        this.ui.feedbackList.appendChild(li);
+      });
+    }
+
+    // Voice AI speaks the EXACT word-for-word text displayed in Live Feedback!
+    if (primary && primary !== 'Start camera to begin analysis') {
+      const spokenText = primary.replace('✓', '').trim();
+      this.speakVoiceFeedback(spokenText);
+    }
   }
 }
 
@@ -885,6 +1455,14 @@ const PoseLandmarkIndex = {
   LEFT_FOOT_INDEX: 31, RIGHT_FOOT_INDEX: 32
 };
 
-document.addEventListener('DOMContentLoaded', () => {
-  new FormCorrectionApp();
-});
+function bootFormCorrectionApp() {
+  if (document.getElementById('inputVideo') && document.getElementById('outputCanvas')) {
+    window.auraFormApp = new FormCorrectionApp();
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootFormCorrectionApp);
+} else {
+  bootFormCorrectionApp();
+}

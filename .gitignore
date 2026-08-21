@@ -19,3 +19,9 @@ config/secrets.local.php
 
 # Composer
 composer.lock
+
+# Setup lock (created after first DB initialization)
+installed.lock
+
+# Agents
+.agents/

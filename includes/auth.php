@@ -108,3 +108,63 @@ function escape(string|int|float|null $value): string
 {
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
+
+/* ────────────────────────── CSRF Protection ────────────────────────── */
+
+/**
+ * Generate or retrieve a CSRF token for the current session.
+ */
+function csrfToken(): string
+{
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf_token'];
+}
+
+/**
+ * Render a hidden CSRF input field for HTML forms.
+ */
+function csrfField(): string
+{
+    return '<input type="hidden" name="csrf_token" value="' . escape(csrfToken()) . '">';
+}
+
+/**
+ * Validate a CSRF token from POST data or JSON input.
+ * Throws RuntimeException on failure for API endpoints.
+ */
+function validateCsrf(?string $token = null): bool
+{
+    $token = $token ?? $_POST['csrf_token'] ?? '';
+    $sessionToken = $_SESSION['csrf_token'] ?? '';
+
+    if ($sessionToken === '' || !hash_equals($sessionToken, $token)) {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Require a valid CSRF token or redirect with an error (for form handlers).
+ */
+function requireCsrf(string $redirectUrl): void
+{
+    if (!validateCsrf()) {
+        redirectWith($redirectUrl, 'error', 'Invalid security token. Please try again.');
+    }
+}
+
+/**
+ * Require a valid CSRF token or send a JSON error (for API endpoints).
+ * Reads token from JSON body input array.
+ */
+function requireCsrfApi(array $input): void
+{
+    $token = $input['csrf_token'] ?? '';
+    if (!validateCsrf($token)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Invalid security token.']);
+        exit;
+    }
+}

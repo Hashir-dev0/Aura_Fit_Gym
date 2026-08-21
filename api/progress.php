@@ -44,6 +44,8 @@ try {
         throw new RuntimeException('Invalid request.');
     }
 
+    requireCsrfApi($input);
+
     $type = $input['type'] ?? '';
     $itemId = trim((string)($input['id'] ?? ''));
     $completed = !empty($input['completed']);

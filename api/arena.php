@@ -20,6 +20,11 @@ if (!is_array($input)) {
 
 $action = $input['action'] ?? $_GET['action'] ?? '';
 
+// ── CSRF protection for POST mutations ──
+if ($method === 'POST' || (!empty($input) && $_SERVER['REQUEST_METHOD'] === 'POST')) {
+    requireCsrfApi($input);
+}
+
 try {
     switch ($action) {
         case 'feed':

@@ -499,6 +499,33 @@
   box-shadow: 0 0 16px rgba(255, 69, 0, 0.15);
 }
 
+/* Simulator Mode Button */
+.rec-sim-btn {
+  display: block;
+  margin-top: 10px;
+  padding: 10px 28px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  background: linear-gradient(135deg, rgba(0, 255, 136, 0.08), rgba(0, 200, 255, 0.08));
+  border: 1px solid rgba(0, 255, 136, 0.35);
+  color: #00ff88;
+  border-radius: 100px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  text-shadow: 0 0 6px rgba(0, 255, 136, 0.3);
+  letter-spacing: 0.02em;
+}
+.rec-sim-btn:hover {
+  background: linear-gradient(135deg, rgba(0, 255, 136, 0.15), rgba(0, 200, 255, 0.15));
+  box-shadow: 0 0 20px rgba(0, 255, 136, 0.2), 0 0 40px rgba(0, 255, 136, 0.05);
+  transform: translateY(-1px);
+}
+.rec-sim-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
 /* Device List (connected devices) */
 .rec-device-list {
   display: flex;

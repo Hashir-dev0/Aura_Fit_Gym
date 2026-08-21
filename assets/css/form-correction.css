@@ -61,10 +61,25 @@
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 10;
-  min-height: 360px;
+  min-height: 420px;
   background: #050505;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--border);
   overflow: hidden;
+}
+
+.pose-view.is-fullscreen,
+.pose-view:fullscreen {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: 100vw !important;
+  max-height: 100vh !important;
+  z-index: 999999 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: #000000 !important;
 }
 
 .pose-view__video,
@@ -73,21 +88,27 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain; /* Full-body head-to-toe scaling without cropping */
   transform: scaleX(-1);
 }
 
 .pose-view__video {
-  opacity: 0;
+  z-index: 1;
+}
+
+.pose-view__canvas {
+  z-index: 2;
+  pointer-events: none;
 }
 
 .pose-view__status {
   position: absolute;
   left: 16px;
   bottom: 16px;
+  z-index: 10;
   max-width: calc(100% - 32px);
   padding: 10px 14px;
-  background: rgba(0, 0, 0, 0.72);
+  background: rgba(0, 0, 0, 0.75);
   border: 1px solid var(--border);
   color: var(--gray-light);
   font-size: 0.82rem;
@@ -105,6 +126,30 @@
   border-color: var(--accent);
   color: var(--white);
   background: rgba(10, 10, 10, 0.88);
+}
+
+.pose-view__fullscreen-toggle {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background: rgba(0, 0, 0, 0.75);
+  border: 1px solid var(--border);
+  color: var(--gray-light);
+  font-size: 0.82rem;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: border-color var(--transition), color var(--transition), background var(--transition);
+}
+
+.pose-view__fullscreen-toggle:hover {
+  border-color: var(--accent);
+  color: var(--white);
+  background: rgba(185, 28, 44, 0.2);
 }
 
 .form-controls {
@@ -356,3 +401,5 @@
     min-height: 420px;
   }
 }
+
+

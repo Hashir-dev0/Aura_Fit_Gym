@@ -43,6 +43,11 @@ if ($method === 'POST') {
 
 $action = $input['action'] ?? $_GET['action'] ?? '';
 
+// ── CSRF protection for POST mutations ──
+if ($method === 'POST') {
+    requireCsrfApi($input);
+}
+
 try {
     switch ($action) {
 
@@ -259,6 +264,41 @@ try {
                 'success' => true,
                 'signals' => $signals,
                 'count'   => count($signals),
+            ]);
+            break;
+
+        /* ── Simulator Mode: populate dummy biometrics for live demo ── */
+        case 'simulate':
+            if ($method !== 'POST') {
+                http_response_code(405);
+                echo json_encode(['success' => false, 'error' => 'POST required']);
+                exit;
+            }
+
+            $date = $input['date'] ?? date('Y-m-d');
+
+            // Generate realistic randomized biometric data
+            $simData = [
+                'sleep_hours'          => round(6.5 + (mt_rand(0, 30) / 10), 1),       // 6.5–9.5h
+                'sleep_quality'        => mt_rand(3, 5),                                  // 3–5
+                'energy_level'         => mt_rand(3, 5),
+                'soreness_level'       => mt_rand(1, 3),
+                'stress_level'         => mt_rand(1, 3),
+                'previous_intensity'   => mt_rand(2, 4),
+                'resting_heart_rate'   => mt_rand(52, 68),                                // 52–68 bpm
+                'hrv'                  => round(40 + (mt_rand(0, 350) / 10), 1),          // 40–75 ms
+                'steps'                => mt_rand(4500, 12000),
+                'calories_burned'      => mt_rand(1800, 3200),
+                'smartwatch_source'    => 'simulator',
+            ];
+
+            $result = submitRecoveryLog($userId, $date, $simData);
+
+            echo json_encode([
+                'success'    => true,
+                'data'       => $result,
+                'simulated'  => $simData,
+                'message'    => 'Simulator data injected successfully.',
             ]);
             break;
 

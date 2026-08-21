@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 400" width="100%" height="100%">
+    <defs>
+        <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#0a0f1d"/>
+            <stop offset="100%" stop-color="#04060c"/>
+        </linearGradient>
+        <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#10b981"/>
+            <stop offset="100%" stop-color="#38bdf8"/>
+        </linearGradient>
+    </defs>
+    <!-- Background Card -->
+    <rect width="500" height="400" rx="16" fill="url(#bgGrad)" stroke="rgba(255,255,255,0.08)" stroke-width="2"/>
+    <rect x="20" y="20" width="460" height="360" rx="12" fill="none" stroke="rgba(16,185,129,0.15)" stroke-width="1.5" stroke-dasharray="6,6"/>
+    
+    <!-- Title & Subtitle Badge -->
+    <rect x="30" y="30" width="220" height="32" rx="6" fill="rgba(16,185,129,0.12)" stroke="#10b981" stroke-width="1"/>
+    <text x="40" y="51" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="14" fill="#10b981">BURPEE</text>
+    <text x="470" y="51" font-family="Inter, system-ui, sans-serif" font-weight="600" font-size="12" fill="#94a3b8" text-anchor="end">Full Body Explosive Transition</text>
+
+    <!-- Posture Vector Paths -->
+    <g stroke="url(#accentGrad)" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        
+    <circle cx="250" cy="90" r="16" fill="#10b981"/>
+    <path d="M 250 106 L 250 190 M 250 120 L 210 70 M 250 120 L 290 70" stroke-width="7"/>
+    <path d="M 250 190 L 230 290 M 250 190 L 270 290" stroke-width="8"/>
+    <circle cx="210" cy="70" r="8" fill="#38bdf8"/>
+    <circle cx="290" cy="70" r="8" fill="#38bdf8"/>
+
+    </g>
+
+    <!-- Target Form Guidance Pill -->
+    <rect x="150" y="340" width="200" height="28" rx="14" fill="rgba(15,23,42,0.85)" stroke="#38bdf8" stroke-width="1.2"/>
+    <text x="250" y="358" font-family="Inter, system-ui, sans-serif" font-weight="600" font-size="11" fill="#ffffff" text-anchor="middle">CORRECT POSTURE GUIDE ✓</text>
+</svg>

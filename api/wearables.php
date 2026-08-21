@@ -40,6 +40,11 @@ if ($method === 'POST') {
 $action   = $input['action'] ?? $_GET['action'] ?? '';
 $provider = $input['provider'] ?? $_GET['provider'] ?? '';
 
+// ── CSRF protection for POST mutations ──
+if ($method === 'POST') {
+    requireCsrfApi($input);
+}
+
 try {
     switch ($action) {
 

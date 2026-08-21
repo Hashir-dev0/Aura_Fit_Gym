@@ -8,6 +8,10 @@
   const WEAR_API = 'api/wearables.php';
   const CIRC     = 2 * Math.PI * 52;
 
+  function getCsrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.content || '';
+  }
+
   const $  = (sel) => document.querySelector(sel);
   const $$ = (sel) => document.querySelectorAll(sel);
 
@@ -105,6 +109,7 @@
       try {
         const payload = {
           action: 'submit',
+          csrf_token: getCsrfToken(),
           sleep_hours: parseFloat(sleepSlider?.value || 7),
           sleep_quality: parseInt(getGroupVal('sleep_quality'), 10),
           energy_level: parseInt(getGroupVal('energy_level'), 10),
@@ -345,7 +350,7 @@
       const res = await fetch(WEAR_API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'disconnect', provider }),
+        body: JSON.stringify({ action: 'disconnect', provider, csrf_token: getCsrfToken() }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
@@ -417,6 +422,50 @@
 
   if (addDeviceBtn) {
     addDeviceBtn.addEventListener('click', openPickerModal);
+  }
+
+  // ══════════════════════════ SIMULATOR MODE ══════════════════════════
+
+  const simBtn = $('#recSimulatorBtn');
+  if (simBtn) {
+    simBtn.addEventListener('click', async () => {
+      simBtn.disabled = true;
+      simBtn.textContent = '⚡ Simulating...';
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'simulate', csrf_token: getCsrfToken() }),
+        });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.error || 'Simulation failed');
+
+        // Update the UI with the simulated data
+        updateScoreDisplay(json.data);
+        generateDailyInsight(json.data);
+
+        // Show the live sync metrics with simulated data
+        if (json.simulated && liveSync) {
+          liveSync.hidden = false;
+          populateMetrics(json.simulated);
+          if (syncTimeEl) syncTimeEl.textContent = 'Simulated just now';
+        }
+
+        // Auto-fill the check-in form with simulated sleep
+        if (json.simulated?.sleep_hours && sleepSlider) {
+          sleepSlider.value = json.simulated.sleep_hours;
+          if (sleepVal) sleepVal.textContent = json.simulated.sleep_hours + 'h';
+        }
+
+        loadInsights();
+        showRecToast('⚡ Simulator: Biometrics populated — RHR ' + (json.simulated?.resting_heart_rate || '—') + ' bpm, HRV ' + (json.simulated?.hrv || '—') + ' ms');
+      } catch (err) {
+        showRecToast('Simulator error: ' + err.message);
+      } finally {
+        simBtn.disabled = false;
+        simBtn.textContent = '⚡ Simulate Smartwatch Data';
+      }
+    });
   }
 
   async function openPickerModal() {
@@ -536,7 +585,7 @@
         await fetch(WEAR_API, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'set_frequency', provider, minutes }),
+          body: JSON.stringify({ action: 'set_frequency', provider, minutes, csrf_token: getCsrfToken() }),
         });
         showRecToast('Sync every ' + minutes + ' min');
       } catch (_) {}

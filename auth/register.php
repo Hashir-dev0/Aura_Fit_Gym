@@ -13,6 +13,9 @@ $email = trim($_POST['email'] ?? '');
 $phone = trim($_POST['phone'] ?? '');
 $password = $_POST['password'] ?? '';
 $confirm = $_POST['confirm_password'] ?? '';
+
+requireCsrf('../register.php');
+
 if ($fullName === '' || $email === '' || $password === '') {
     redirectWith('../register.php', 'error', 'Please fill in all required fields.');
 }

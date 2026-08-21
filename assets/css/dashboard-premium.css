@@ -1169,29 +1169,51 @@
 .arena-rep-btn { min-width: 160px; }
 
 .arena-card {
-  background: var(--dark-2);
+  background: linear-gradient(160deg, rgba(20, 20, 20, 0.95), rgba(10, 10, 10, 0.98));
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 24px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
 }
 
 .arena-card h3 {
   font-family: var(--font-display);
   font-size: 1.35rem;
   letter-spacing: 0.04em;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+  color: var(--white);
 }
 
 .arena-card__sub {
   font-size: 0.8rem;
   color: var(--gray);
-  margin-bottom: 16px;
+  margin-bottom: 18px;
+}
+
+/* Custom Sleek Scrollbars */
+.arena-challenge-list::-webkit-scrollbar,
+.arena-global-list::-webkit-scrollbar {
+  width: 5px;
+}
+.arena-challenge-list::-webkit-scrollbar-track,
+.arena-global-list::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 4px;
+}
+.arena-challenge-list::-webkit-scrollbar-thumb,
+.arena-global-list::-webkit-scrollbar-thumb {
+  background: rgba(185, 28, 44, 0.4);
+  border-radius: 4px;
+}
+.arena-challenge-list::-webkit-scrollbar-thumb:hover,
+.arena-global-list::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
 }
 
 .arena-invite-form {
   display: flex;
   gap: 10px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
 .arena-invite-form input {
@@ -1200,7 +1222,19 @@
   background: var(--dark-3);
   border: 1px solid var(--border);
   color: var(--white);
-  font-size: 0.875rem;
+  font-size: 0.85rem;
+  border-radius: 6px;
+  transition: border-color var(--transition);
+}
+
+.arena-invite-form input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.arena-invite-form .btn {
+  border-radius: 6px;
+  white-space: nowrap;
 }
 
 .arena-invite-list {
@@ -1212,33 +1246,42 @@
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 0;
+  padding: 10px 0;
   border-top: 1px solid var(--border);
-  color: var(--gray);
+  color: var(--gray-light);
 }
 
 .arena-invite-list code {
   color: var(--accent);
   font-size: 0.75rem;
+  background: rgba(185, 28, 44, 0.1);
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(185, 28, 44, 0.2);
 }
 
 .arena-challenge-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   max-height: 480px;
   overflow-y: auto;
+  padding-right: 6px;
 }
 
 .arena-challenge {
-  background: var(--dark-3);
+  background: rgba(255, 255, 255, 0.02);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 16px;
-  transition: border-color var(--transition);
+  padding: 18px;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.arena-challenge:hover { border-color: rgba(185, 28, 44, 0.35); }
+.arena-challenge:hover {
+  border-color: rgba(185, 28, 44, 0.4);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
 
 .arena-challenge__top {
   display: flex;
@@ -1249,18 +1292,24 @@
   letter-spacing: 0.06em;
 }
 
-.arena-challenge__type { color: var(--accent); font-weight: 600; }
+.arena-challenge__type {
+  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
 .arena-challenge__meta { color: var(--gray); }
 
 .arena-challenge h4 {
   font-size: 1rem;
   margin-bottom: 6px;
+  color: var(--white);
 }
 
 .arena-challenge p {
   font-size: 0.8rem;
-  color: var(--gray);
-  margin-bottom: 12px;
+  color: var(--gray-light);
+  margin-bottom: 14px;
   line-height: 1.5;
 }
 
@@ -1273,12 +1322,208 @@
   color: var(--gray);
 }
 
+.arena-challenge__foot .btn {
+  border-radius: 6px;
+}
+
+/* ── 1v1 Battle Lobby Card ── */
+.arena-card--battle {
+  grid-column: span 2;
+  border: 1px solid rgba(185, 28, 44, 0.3);
+  background: linear-gradient(145deg, rgba(185, 28, 44, 0.08) 0%, rgba(12, 12, 12, 0.98) 100%);
+  position: relative;
+  overflow: hidden;
+}
+
+.battle-badge {
+  display: inline-block;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.battle-head h3 {
+  color: var(--white);
+  font-size: 1.35rem;
+  margin-bottom: 4px;
+}
+
+.battle-lobby-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.battle-box {
+  background: rgba(255, 255, 255, 0.02);
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: border-color var(--transition);
+}
+
+.battle-box:hover {
+  border-color: rgba(185, 28, 44, 0.4);
+}
+
+.battle-box h4 {
+  margin-top: 0;
+  margin-bottom: 6px;
+  color: var(--white);
+  font-size: 0.95rem;
+}
+
+.battle-box p {
+  font-size: 0.78rem;
+  color: var(--gray);
+  margin-bottom: 14px;
+  line-height: 1.4;
+}
+
+.battle-box .btn--primary {
+  width: 100%;
+  border-radius: 6px;
+}
+
+.battle-join-row {
+  display: flex;
+  gap: 10px;
+}
+
+.battle-join-row input {
+  flex: 1;
+  padding: 10px 14px;
+  font-size: 0.85rem;
+  background: var(--dark-3);
+  border: 1px solid var(--border);
+  color: var(--white);
+  border-radius: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.battle-join-row input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.battle-join-row .btn {
+  border-radius: 6px;
+}
+
+.battle-code-area {
+  margin-top: 14px;
+  text-align: center;
+  padding: 12px;
+  background: rgba(185, 28, 44, 0.08);
+  border: 1px dashed rgba(185, 28, 44, 0.35);
+  border-radius: 6px;
+}
+
+.battle-code-area span {
+  display: block;
+  font-size: 0.65rem;
+  color: var(--gray);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.battle-code-area strong {
+  display: block;
+  font-size: 1.5rem;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  margin: 4px 0;
+  font-family: var(--font-display);
+}
+
+.battle-waiting {
+  font-size: 0.7rem;
+  color: var(--gray-light);
+  animation: pulse 1s infinite alternate;
+}
+
+.battle-stage {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px dashed rgba(185, 28, 44, 0.25);
+}
+
+.battle-stage__title {
+  color: var(--accent);
+  margin-top: 0;
+  margin-bottom: 14px;
+  text-align: center;
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.battle-stage__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.battle-video-label {
+  font-size: 0.7rem;
+  color: var(--gray);
+  display: block;
+  margin-bottom: 6px;
+  text-align: center;
+}
+
+.battle-video-box {
+  aspect-ratio: 4 / 3;
+  background: #000;
+  border-radius: 8px;
+  overflow: hidden;
+  position: relative;
+  border: 1px solid var(--border);
+}
+
+.battle-video-box video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.battle-video-box video#localBattleVideo {
+  transform: scaleX(-1);
+}
+
+.battle-stream-tag {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  background: rgba(0, 0, 0, 0.75);
+  padding: 4px 8px;
+  font-size: 0.65rem;
+  color: #fff;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+
+.btn-leave-battle {
+  display: block;
+  margin: 16px auto 0;
+  width: 150px;
+  padding: 8px;
+  border-radius: 6px;
+}
+
+/* ── Global Athletes List ── */
 .arena-global-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
   max-height: 520px;
   overflow-y: auto;
+  padding-right: 6px;
 }
 
 .arena-member {
@@ -1286,14 +1531,20 @@
   align-items: center;
   gap: 14px;
   padding: 12px 14px;
-  background: var(--dark-3);
+  background: rgba(255, 255, 255, 0.02);
   border: 1px solid var(--border);
   border-radius: 8px;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.arena-member:hover {
+  border-color: rgba(185, 28, 44, 0.3);
+  transform: translateX(4px);
 }
 
 .arena-member.is-me {
   border-color: rgba(185, 28, 44, 0.4);
-  background: rgba(185, 28, 44, 0.06);
+  background: rgba(185, 28, 44, 0.08);
 }
 
 .arena-member.is-demo .arena-member__avatar {
@@ -1304,7 +1555,8 @@
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: var(--dark-2);
+  background: var(--dark-3);
+  border: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1321,6 +1573,7 @@
 .arena-member__info strong {
   display: block;
   font-size: 0.9rem;
+  color: var(--white);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1335,12 +1588,13 @@
 .arena-member__live {
   color: var(--accent) !important;
   font-size: 0.7rem !important;
+  font-weight: 600;
 }
 
 .arena-member__stats {
   text-align: right;
   font-size: 0.75rem;
-  color: var(--gray);
+  color: var(--gray-light);
   flex-shrink: 0;
 }
 
@@ -1353,4 +1607,258 @@
   font-size: 0.85rem;
   text-align: center;
   padding: 24px;
+}
+
+/* ── Your Arena Performance Card ── */
+.arena-card--stats {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.arena-stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 10px 0 20px;
+}
+
+.arena-stat-box {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 14px;
+  text-align: center;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.arena-stat-box:hover {
+  border-color: rgba(185, 28, 44, 0.35);
+  transform: translateY(-2px);
+}
+
+.arena-stat-box span {
+  display: block;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--gray);
+  margin-bottom: 6px;
+}
+
+.arena-stat-box strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  color: var(--white);
+  line-height: 1.1;
+  margin-bottom: 4px;
+}
+
+.arena-stat-box small {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--gray);
+}
+
+.arena-performance-progress {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.arena-perf-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+  margin-bottom: 10px;
+}
+
+.arena-perf-head span {
+  color: var(--gray-light);
+  font-weight: 600;
+}
+
+.arena-perf-head strong {
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+}
+
+.arena-perf-track {
+  height: 8px;
+  background: var(--dark-3);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.arena-perf-track span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-light));
+  border-radius: 4px;
+  transition: width 0.3s ease;
+}
+
+/* ── Arena Rules & Rewards Card ── */
+.arena-card--rules {
+  background: linear-gradient(160deg, rgba(20, 20, 20, 0.95), rgba(10, 10, 10, 0.98));
+}
+
+.arena-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.arena-rule-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.arena-rule-card:hover {
+  border-color: rgba(185, 28, 44, 0.35);
+  transform: translateX(4px);
+}
+
+.arena-rule-card__icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  background: rgba(185, 28, 44, 0.12);
+  border: 1px solid rgba(185, 28, 44, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.arena-rule-card__content h4 {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--white);
+  margin-bottom: 3px;
+}
+
+.arena-rule-card__content p {
+  font-size: 0.78rem;
+  color: var(--gray);
+  line-height: 1.4;
+  margin: 0;
+}
+
+/* ── Mobile Sidebar Toggle Button ── */
+.dash-sidebar-toggle {
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 30px;
+  height: 20px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  z-index: 1001;
+}
+
+.dash-sidebar-toggle span {
+  display: block;
+  width: 100%;
+  height: 2px;
+  background-color: var(--white);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  border-radius: 4px;
+}
+
+/* Hamburger animations when active */
+.dash-sidebar-toggle.active span:nth-child(1) {
+  transform: translateY(9px) rotate(45deg);
+  background-color: var(--accent);
+}
+.dash-sidebar-toggle.active span:nth-child(2) {
+  opacity: 0;
+}
+.dash-sidebar-toggle.active span:nth-child(3) {
+  transform: translateY(-9px) rotate(-45deg);
+  background-color: var(--accent);
+}
+
+/* ── Mobile Responsive Media Queries ── */
+@media (max-width: 991px) {
+  .dash-app {
+    grid-template-columns: 1fr;
+  }
+
+  .dash-sidebar-toggle {
+    display: flex;
+  }
+
+  .dash-sidebar {
+    position: fixed;
+    top: var(--header-h);
+    left: 0;
+    width: 280px;
+    height: calc(100vh - var(--header-h));
+    z-index: 1000;
+    transform: translateX(-100%);
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.8);
+    background: #080808;
+  }
+
+  .dash-sidebar.open {
+    transform: translateX(0);
+  }
+
+  .dash-main {
+    padding: 20px 16px 80px;
+  }
+
+  .dash-topbar {
+    align-items: center;
+    margin-bottom: 24px;
+  }
+
+  .dash-bento,
+  .dash-bento--progress {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .bento-card--insight,
+  .bento-card--wide {
+    grid-column: span 1;
+  }
+
+  .week-strip__days {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+}
+
+@media (max-width: 576px) {
+  .week-strip__days {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ── Pulsating Heart Icon Animation ── */
+@keyframes pulse {
+  0% {
+    transform: scale(0.9);
+    filter: drop-shadow(0 0 2px rgba(185, 28, 44, 0.4));
+  }
+  100% {
+    transform: scale(1.2);
+    filter: drop-shadow(0 0 8px rgba(185, 28, 44, 0.8));
+  }
 }

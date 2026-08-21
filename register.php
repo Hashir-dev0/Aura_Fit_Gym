@@ -72,6 +72,7 @@ $flash = getFlash();
         <span>I agree to the Terms of Service and Privacy Policy</span>
       </label>
       <button type="submit" class="btn btn--primary btn--block btn--lg">Create Account</button>
+      <?= csrfField() ?>
     </form>
 
     <p class="auth-footer-text">

@@ -207,12 +207,8 @@ Aura_Fit_Gym/
 │   ├── database.php             # PDO database connection setup
 │   ├── ai.php                   # OpenAI API configuration
 │   └── wearables.php            # Smartwatch OAuth client IDs & scopes
-├── database/                    # Database Migrations & Schemas
-│   ├── schema.sql               # Core users, profiles, progress & schedule
-│   ├── migrate_arena.sql        # Community challenges & attempt logging
-│   ├── migrate_friends_v2.sql   # Bidirectional friendships & invite tokens
-│   ├── migrate_recovery.sql     # Daily readiness & recovery logs
-│   └── migrate_wearables_v2.sql # Encrypted wearable connection tokens
+├── database/                    # Unified Master Database Schema
+│   └── schema.sql               # Core users, profiles, progress, schedule, recovery, wearables, & WebRTC tables
 ├── includes/                    # Core Business Logic & View Partials
 │   ├── PlanGenerator.php        # Hybrid AI / algorithmic workout & nutrition builder
 │   ├── arena.php                # Arena management, matchmaking & invites
@@ -253,5 +249,5 @@ Aura_Fit_Gym/
 ---
 
 <div align="center">
-  <sub>Built with ❤️ by Hashir Arain • AuraFit Gym Ecosystem</sub>
+  <sub>Created by Hashir Arain & Asra Asif • AuraFit Gym</sub>
 </div>

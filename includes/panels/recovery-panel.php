@@ -139,6 +139,9 @@
       <strong>No wearable connected</strong>
       <p>Connect a device to improve accuracy</p>
       <button type="button" class="rec-devices-empty__btn" id="recAddDeviceBtn">Connect Device</button>
+      <button type="button" class="rec-sim-btn" id="recSimulatorBtn" title="Populate realistic demo biometrics without a real wearable">
+        ⚡ Simulate Smartwatch Data
+      </button>
     </div>
 
     <!-- Device List (shown when at least 1 connected) -->

@@ -21,7 +21,10 @@ class PlanGenerator
         if ($aiPlans !== null) {
             return $aiPlans;
         }
-        return $this->generateRuleBased();
+        // OpenAI unavailable or timed out — use deterministic offline engine
+        $fallback = $this->generateRuleBased();
+        $fallback['ai_summary'] = '⚡ ' . $fallback['ai_summary'] . ' (Generated via AuraFit Offline Engine)';
+        return $fallback;
     }
 
     private function generateWithOpenAI(): ?array
@@ -54,7 +57,8 @@ class PlanGenerator
                 'Authorization: Bearer ' . $apiKey,
             ],
             CURLOPT_POSTFIELDS => json_encode($payload),
-            CURLOPT_TIMEOUT => 90,
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_TIMEOUT => 7,
         ]);
 
         $response = curl_exec($ch);

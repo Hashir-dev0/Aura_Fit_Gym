@@ -63,6 +63,7 @@ $error = $_GET['error'] ?? '';
         <a href="#" class="auth-link">Forgot password?</a>
       </div>
       <button type="submit" class="btn btn--primary btn--block btn--lg">Sign In</button>
+      <?= csrfField() ?>
     </form>
 
     <p class="auth-footer-text">

@@ -23,6 +23,9 @@ $showSignupModal = !$user && empty($authPage) && empty($dashboardPage);
   <?php if (!empty($authPage)): ?>
   <link rel="stylesheet" href="<?= $base ?>assets/css/auth.css">
   <?php endif; ?>
+  <?php if (isLoggedIn()): ?>
+  <meta name="csrf-token" content="<?= escape(csrfToken()) ?>">
+  <?php endif; ?>
 </head>
 <body<?= !empty($authPage) ? ' class="auth-body"' : '' ?><?= $showSignupModal ? ' data-signup-modal="1"' : '' ?>>
   <?php if ($showSignupModal): ?>

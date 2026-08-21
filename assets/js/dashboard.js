@@ -256,6 +256,127 @@
     });
   }
 
+  // Mobile Sidebar Toggle
+  const sidebar = document.querySelector('.dash-sidebar');
+  const sidebarToggle = document.getElementById('dashSidebarToggle');
+  if (sidebar && sidebarToggle) {
+    // Toggle on click
+    sidebarToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sidebar.classList.toggle('open');
+      sidebarToggle.classList.toggle('active');
+    });
+
+    // Close when clicking outside of the sidebar
+    document.addEventListener('click', (e) => {
+      if (sidebar.classList.contains('open') && !sidebar.contains(e.target) && e.target !== sidebarToggle) {
+        sidebar.classList.remove('open');
+        sidebarToggle.classList.remove('active');
+      }
+    });
+
+    // Close when navigating tabs on mobile
+    tabs.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sidebar.classList.remove('open');
+        sidebarToggle.classList.remove('active');
+      });
+    });
+  }
+
+  // ── WebBluetooth Heart Rate Sensor Integration ──
+  let bleDevice = null;
+  let bleCharacteristic = null;
+  const bleConnectBtn = document.getElementById('bleConnectBtn');
+  const bleBpmText = document.getElementById('bleBpmText');
+  const bleHeartIcon = document.getElementById('bleHeartIcon');
+
+  if (bleConnectBtn) {
+    bleConnectBtn.addEventListener('click', async () => {
+      if (bleDevice && bleDevice.gatt.connected) {
+        disconnectBLE();
+        return;
+      }
+
+      try {
+        bleConnectBtn.disabled = true;
+        bleConnectBtn.textContent = 'Scanning...';
+        bleBpmText.textContent = 'Connecting...';
+
+        bleDevice = await navigator.bluetooth.requestDevice({
+          filters: [{ services: ['heart_rate'] }]
+        });
+
+        bleDevice.addEventListener('gattserverdisconnected', onBLEDisconnected);
+
+        const server = await bleDevice.gatt.connect();
+        const service = await server.getPrimaryService('heart_rate');
+        bleCharacteristic = await service.getCharacteristic('heart_rate_measurement');
+
+        await bleCharacteristic.startNotifications();
+        bleCharacteristic.addEventListener('characteristicvaluechanged', handleHeartRateChanged);
+
+        bleConnectBtn.disabled = false;
+        bleConnectBtn.textContent = 'Disconnect';
+        bleConnectBtn.className = 'btn btn--primary btn--sm';
+        bleHeartIcon.style.display = 'inline-block';
+        bleHeartIcon.style.animation = 'pulse 0.8s infinite alternate';
+        showToast('❤️ BLE Heart Rate Strap connected successfully!');
+      } catch (err) {
+        console.error(err);
+        bleConnectBtn.disabled = false;
+        bleConnectBtn.textContent = 'Connect Strap';
+        bleConnectBtn.className = 'btn btn--outline btn--sm';
+        bleBpmText.textContent = 'Disconnected';
+        bleHeartIcon.style.display = 'none';
+        if (err.name !== 'NotFoundError') {
+          showToast('⚠️ BLE connection failed: ' + err.message);
+        }
+      }
+    });
+  }
+
+  function handleHeartRateChanged(event) {
+    const value = event.target.value;
+    const flags = value.getUint8(0);
+    const rate16 = flags & 0x1;
+    let bpm = 0;
+    if (rate16) {
+      bpm = value.getUint16(1, true);
+    } else {
+      bpm = value.getUint8(1);
+    }
+    
+    if (bleBpmText) {
+      bleBpmText.innerHTML = `${bpm} <span style="font-size: 0.75rem; font-weight: normal; color: var(--gray);">BPM</span>`;
+    }
+
+    // Dynamic animation speed based on heart rate
+    if (bleHeartIcon) {
+      const duration = Math.max(0.3, 60 / bpm); // beats per second
+      bleHeartIcon.style.animationDuration = `${duration}s`;
+    }
+  }
+
+  function disconnectBLE() {
+    if (bleDevice && bleDevice.gatt.connected) {
+      bleDevice.gatt.disconnect();
+    }
+  }
+
+  function onBLEDisconnected() {
+    bleConnectBtn.textContent = 'Connect Strap';
+    bleConnectBtn.className = 'btn btn--outline btn--sm';
+    bleBpmText.textContent = 'Disconnected';
+    if (bleHeartIcon) {
+      bleHeartIcon.style.display = 'none';
+      bleHeartIcon.style.animation = '';
+    }
+    showToast('❤️ Heart Rate Strap Disconnected');
+    bleDevice = null;
+    bleCharacteristic = null;
+  }
+
   updateProgressRing();
   initChartBars();
 })();

@@ -114,10 +114,25 @@ $user = $member;
       <div><span>Weight</span><strong><?= escape($weightDisplay) ?></strong></div>
       <div><span>Today</span><strong id="sidebarPct"><?= $overallPct ?>%</strong></div>
     </div>
+
+    <!-- WebBluetooth Heart Rate (BLE) Widget -->
+    <div class="dash-ble-card" id="bleCard" style="border-top: 1px solid var(--border); padding-top: 16px; text-align: center;">
+      <span style="display: block; font-size: 0.65rem; text-transform: uppercase; color: var(--gray); margin-bottom: 4px; letter-spacing: 0.08em;">Live Heart Rate (BLE)</span>
+      <div style="display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px; height: 32px;">
+        <span id="bleHeartIcon" style="color: var(--accent); font-size: 1.2rem; display: none; transform-origin: center;">❤️</span>
+        <strong id="bleBpmText" style="font-size: 1.3rem; font-family: var(--font-display); color: var(--white);">Disconnected</strong>
+      </div>
+      <button type="button" class="btn btn--outline btn--sm" id="bleConnectBtn" style="width: 100%; font-size: 0.75rem; padding: 6px 12px; height: auto;">
+        Connect Strap
+      </button>
+    </div>
   </aside>
 
   <div class="dash-main">
     <header class="dash-topbar">
+      <button type="button" class="dash-sidebar-toggle" id="dashSidebarToggle" aria-label="Toggle Sidebar">
+        <span></span><span></span><span></span>
+      </button>
       <div>
         <p class="dash-topbar__date"><?= escape($todayDate) ?></p>
         <h1 class="dash-topbar__title">Hello, <span class="text-accent"><?= escape(explode(' ', $user['full_name'])[0]) ?></span></h1>
